@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     default: "YGO Proxies | Gerador de Proxies Yu-Gi-Oh!",
     template: "%s | YGO Proxies",
   },
-  description: "Monte seu deck de Yu-Gi-Oh!, gere proxies das cartas em PDF e escolha entre download gratuito com qualidade inferior ou versao Full HD.",
+  description: "Monte seu deck de Yu-Gi-Oh! e baixe proxies em PDF Full HD grátis, com cartas HD em português e importação de .ydk.",
   applicationName: "YGO Proxies",
   keywords: ["Yu-Gi-Oh!", "YGO Proxies", "proxies", "cartas", "PDF", "deck"],
   alternates: {
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "YGO Proxies | Gerador de Proxies Yu-Gi-Oh!",
-    description: "Pesquise cartas, monte seu deck e gere um PDF pronto para baixar, com opcao gratuita ou Full HD.",
+    description: "Pesquise cartas em português, monte seu deck e baixe um PDF Full HD grátis pronto para imprimir.",
     url: "/",
     siteName: "YGO Proxies",
     locale: "pt_BR",
@@ -33,7 +33,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "YGO Proxies | Gerador de Proxies Yu-Gi-Oh!",
-    description: "Monte seu deck e gere proxies de Yu-Gi-Oh! em PDF com opcao gratuita ou Full HD.",
+    description: "Monte seu deck e gere proxies de Yu-Gi-Oh! em PDF Full HD grátis.",
   },
 };
 

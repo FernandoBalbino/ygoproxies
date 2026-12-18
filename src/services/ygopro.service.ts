@@ -14,12 +14,15 @@ export class YgoProServiceError extends Error {
   }
 }
 
-async function requestCards(params: URLSearchParams): Promise<YgoProCard[]> {
+type RequestCache = { revalidate?: number };
+
+async function requestCards(params: URLSearchParams, cache: RequestCache = {}): Promise<YgoProCard[]> {
   const response = await fetch(`${YGOPRO_ENDPOINT}?${params.toString()}`, {
-    cache: "no-store",
+    ...(cache.revalidate ? { next: { revalidate: cache.revalidate } } : { cache: "no-store" as const }),
     headers: {
       Accept: "application/json",
     },
+    signal: AbortSignal.timeout(20000),
   });
 
   const payload = (await response.json().catch(() => ({}))) as YgoProResponse;
@@ -35,9 +38,9 @@ async function requestCards(params: URLSearchParams): Promise<YgoProCard[]> {
   return payload.data ?? [];
 }
 
-async function requestCardsBestEffort(params: URLSearchParams): Promise<YgoProCard[]> {
+async function requestCardsBestEffort(params: URLSearchParams, cache: RequestCache = {}): Promise<YgoProCard[]> {
   try {
-    return await requestCards(params);
+    return await requestCards(params, cache);
   } catch {
     return [];
   }
@@ -206,15 +209,17 @@ export async function searchCardsByName(name: string, language: "pt" | "en" = "p
   return [...mergedFallbackCards, ...cachedOnlyCards].slice(0, MAX_SEARCH_RESULTS);
 }
 
+const CARD_CACHE = { revalidate: 86400 };
+
 export async function getCardById(cardId: number, language: "pt" | "en" = "pt"): Promise<YgoProCard | null> {
   const englishParams = new URLSearchParams({
     id: String(cardId),
   });
-  
+
   if (language === "pt") {
     const portugueseParams = new URLSearchParams(englishParams);
     portugueseParams.set("language", "pt");
-    const portugueseCards = await requestCardsBestEffort(portugueseParams);
+    const portugueseCards = await requestCardsBestEffort(portugueseParams, CARD_CACHE);
     if (portugueseCards[0]) {
       return portugueseCards[0];
     }
@@ -225,6 +230,43 @@ export async function getCardById(cardId: number, language: "pt" | "en" = "pt"):
     }
   }
 
-  const cards = await requestCards(englishParams);
+  const cards = await requestCards(englishParams, CARD_CACHE);
   return cards[0] ?? null;
+}
+
+/**
+ * Many cards at once (deck import). In PT, cards without a Portuguese text
+ * come back in English.
+ */
+export async function getCardsByIds(cardIds: number[], language: "pt" | "en" = "pt"): Promise<YgoProCard[]> {
+  const ids = [...new Set(cardIds.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 200);
+  if (!ids.length) return [];
+
+  const byId = new Map<number, YgoProCard>();
+  const chunks: number[][] = [];
+  for (let index = 0; index < ids.length; index += 50) chunks.push(ids.slice(index, index + 50));
+
+  if (language === "pt") {
+    for (const chunk of chunks) {
+      const cards = await requestCardsBestEffort(new URLSearchParams({ id: chunk.join(","), language: "pt" }), CARD_CACHE);
+      cards.forEach((card) => byId.set(card.id, card));
+    }
+    const missing = ids.filter((id) => !byId.has(id));
+    (await getCachedPortugueseCardsByIds(missing)).forEach((card) => byId.set(card.id, card));
+  }
+
+  const missing = ids.filter((id) => !byId.has(id));
+  for (let index = 0; index < missing.length; index += 50) {
+    const chunk = missing.slice(index, index + 50);
+    const cards = await requestCardsBestEffort(new URLSearchParams({ id: chunk.join(",") }), CARD_CACHE);
+    cards.forEach((card) => byId.set(card.id, card));
+  }
+
+  // Alternate-art passcodes point to the same card: map them back.
+  const resolved: YgoProCard[] = [];
+  for (const id of ids) {
+    const card = byId.get(id) ?? [...byId.values()].find((item) => item.card_images?.some((image) => image.id === id));
+    if (card) resolved.push(card);
+  }
+  return resolved;
 }

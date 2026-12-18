@@ -1,7 +1,6 @@
 import { getAttributeIconPath } from "@/config/attribute-map";
 import { getDeckType, getUnsupportedReason } from "@/config/deck-rules";
 import { getSubfamilyIconPath } from "@/config/subfamily-map";
-import { getTemplateByFrameType } from "@/config/template-map";
 import type { NormalizedCard } from "@/types/card.types";
 import type { YgoProCard } from "@/types/ygopro.types";
 
@@ -9,28 +8,40 @@ const TYPE_TRANSLATIONS: Record<string, string> = {
   "Normal Monster": "Monstro Normal",
   "Normal Tuner Monster": "Monstro Normal Regulador",
   "Effect Monster": "Monstro de Efeito",
-  "Flip Effect Monster": "Monstro de Efeito Flip",
-  "Flip Tuner Effect Monster": "Monstro Regulador Flip",
-  "Gemini Monster": "Monstro Gemini",
-  "Spirit Monster": "Monstro Spirit",
+  "Flip Effect Monster": "Monstro de Efeito Virar",
+  "Flip Tuner Effect Monster": "Monstro de Efeito Virar Regulador",
+  "Gemini Monster": "Monstro Gêmeos",
+  "Spirit Monster": "Monstro Espírito",
   "Toon Monster": "Monstro Toon",
   "Tuner Monster": "Monstro Regulador",
-  "Union Effect Monster": "Monstro Union",
+  "Union Effect Monster": "Monstro de Efeito União",
   "Ritual Monster": "Monstro Ritual",
-  "Ritual Effect Monster": "Monstro Ritual de Efeito",
+  "Ritual Effect Monster": "Monstro de Efeito Ritual",
   "Fusion Monster": "Monstro de Fusão",
-  "Pendulum Normal Monster": "Monstro Pendulo Normal",
-  "Pendulum Effect Monster": "Monstro Pendulo de Efeito",
-  "Pendulum Effect Fusion Monster": "Monstro Pendulo de Fusao",
-  "Pendulum Effect Ritual Monster": "Monstro Pendulo Ritual",
-  "Pendulum Effect Synchro Monster": "Monstro Pendulo Sincro",
-  "Pendulum Effect Xyz Monster": "Monstro Pendulo XYZ",
+  "Pendulum Normal Monster": "Monstro Pêndulo Normal",
+  "Pendulum Effect Monster": "Monstro Pêndulo de Efeito",
+  "Pendulum Flip Effect Monster": "Monstro Pêndulo de Efeito Virar",
+  "Pendulum Tuner Effect Monster": "Monstro Pêndulo Regulador",
+  "Pendulum Effect Fusion Monster": "Monstro Pêndulo de Fusão",
+  "Pendulum Effect Ritual Monster": "Monstro Pêndulo Ritual",
+  "Synchro Pendulum Effect Monster": "Monstro Pêndulo Sincro",
+  "XYZ Pendulum Effect Monster": "Monstro Pêndulo Xyz",
   "Synchro Monster": "Monstro Sincro",
   "Synchro Tuner Monster": "Monstro Sincro Regulador",
-  "XYZ Monster": "Monstro XYZ",
+  "XYZ Monster": "Monstro Xyz",
   "Link Monster": "Monstro Link",
-  "Spell Card": "Carta de Magia",
-  "Trap Card": "Carta de Armadilha",
+  "Spell Card": "Card de Magia",
+  "Trap Card": "Card de Armadilha",
+  Token: "Ficha",
+  "Normal Spell": "Magia Normal",
+  "Continuous Spell": "Magia Contínua",
+  "Equip Spell": "Magia de Equipamento",
+  "Field Spell": "Magia de Campo",
+  "Quick-Play Spell": "Magia Rápida",
+  "Ritual Spell": "Magia de Ritual",
+  "Normal Trap": "Armadilha Normal",
+  "Continuous Trap": "Armadilha Contínua",
+  "Counter Trap": "Armadilha de Resposta",
 };
 
 const RACE_TRANSLATIONS: Record<string, string> = {
@@ -38,6 +49,7 @@ const RACE_TRANSLATIONS: Record<string, string> = {
   Beast: "Besta",
   "Beast-Warrior": "Besta-Guerreira",
   "Creator-God": "Deus Criador",
+  "Creator God": "Deus Criador",
   Cyberse: "Ciberso",
   Dinosaur: "Dinossauro",
   "Divine-Beast": "Besta Divina",
@@ -45,6 +57,7 @@ const RACE_TRANSLATIONS: Record<string, string> = {
   Fairy: "Fada",
   Fiend: "Demônio",
   Fish: "Peixe",
+  Illusion: "Ilusão",
   Insect: "Inseto",
   Machine: "Máquina",
   Plant: "Planta",
@@ -65,7 +78,7 @@ const RACE_TRANSLATIONS: Record<string, string> = {
   Continuous: "Contínua",
   "Quick-Play": "Rápida",
   Ritual: "Ritual",
-  Counter: "Contra-Armadilha",
+  Counter: "Resposta",
 };
 
 const TYPELINE_TRANSLATIONS: Record<string, string> = {
@@ -73,21 +86,31 @@ const TYPELINE_TRANSLATIONS: Record<string, string> = {
   Effect: "Efeito",
   Fusion: "Fusão",
   Synchro: "Sincro",
-  Xyz: "XYZ",
-  XYZ: "XYZ",
+  Xyz: "Xyz",
+  XYZ: "Xyz",
   Link: "Link",
   Ritual: "Ritual",
   Tuner: "Regulador",
-  Flip: "Flip",
-  Gemini: "Gemini",
-  Spirit: "Spirit",
+  Flip: "Virar",
+  Gemini: "Gêmeos",
+  Spirit: "Espírito",
   Toon: "Toon",
-  Union: "Union",
-  Pendulum: "Pendulo",
+  Union: "União",
+  Pendulum: "Pêndulo",
 };
 
 function translateTerm(value: string, dictionary: Record<string, string>): string {
   return dictionary[value] ?? value;
+}
+
+/** "Toon Effect Monster" -> "Monstro de Efeito Toon" when there is no exact entry. */
+function translateCardType(value: string): string {
+  if (TYPE_TRANSLATIONS[value]) return TYPE_TRANSLATIONS[value];
+  const words = value.replace(/ Monster$/, "").split(" ").filter(Boolean);
+  if (!value.endsWith(" Monster") || !words.length) return value;
+  const hasEffect = words.includes("Effect");
+  const rest = words.filter((word) => word !== "Effect").map((word) => TYPELINE_TRANSLATIONS[word] ?? word);
+  return ["Monstro", hasEffect ? "de Efeito" : "", ...rest].filter(Boolean).join(" ");
 }
 
 function translateTypelineTerm(value: string): string {
@@ -104,6 +127,10 @@ function normalizeTypeline(card: YgoProCard, language: "pt" | "en"): string[] {
 
   if (card.typeline?.length) {
     return language === "pt" ? card.typeline.map(translateTypelineTerm) : card.typeline;
+  }
+
+  if (card.frameType === "token") {
+    return [];
   }
 
   const race = card.race ? (language === "pt" ? [translateTerm(card.race, RACE_TRANSLATIONS)] : [card.race]) : [];
@@ -162,10 +189,6 @@ export function translateCardData(card: YgoProCard): YgoProCard {
   return card;
 }
 
-export function normalizeCardDataToPortuguese(card: YgoProCard): NormalizedCard {
-  return normalizeCardData(card, "pt");
-}
-
 export function normalizeCardData(card: YgoProCard, language: "pt" | "en" = "pt"): NormalizedCard {
   const firstImage = card.card_images?.[0];
   const frameType = card.frameType.toLowerCase();
@@ -174,6 +197,11 @@ export function normalizeCardData(card: YgoProCard, language: "pt" | "en" = "pt"
   const unsupportedReason = getUnsupportedReason(card.type, frameType);
   const isSupported = !unsupportedReason;
   const deckType = isSupported ? getDeckType(card.type, frameType) : undefined;
+  // YGOPRODeck sends name_en only when the text is localized.
+  const textLanguage = language === "pt" && card.name_en ? "pt" : "en";
+  // A card with no PT text is printed fully in English (type line included).
+  const typeLanguage = textLanguage;
+  const typeKey = card.humanReadableCardType ?? card.type;
 
   return {
     id: card.id,
@@ -182,11 +210,11 @@ export function normalizeCardData(card: YgoProCard, language: "pt" | "en" = "pt"
     originalName: card.name_en,
     desc: descriptions.monsterDescription,
     pendulumDescription: descriptions.pendulumDescription,
-    type: language === "pt" ? translateTerm(card.type, TYPE_TRANSLATIONS) : card.type,
-    humanReadableCardType: language === "pt" ? translateTerm(card.humanReadableCardType ?? card.type, TYPE_TRANSLATIONS) : (card.humanReadableCardType ?? card.type),
+    type: typeLanguage === "pt" ? translateTerm(card.type, TYPE_TRANSLATIONS) : card.type,
+    humanReadableCardType: typeLanguage === "pt" ? translateCardType(typeKey) : typeKey,
     frameType,
-    race: card.race ? (language === "pt" ? translateTerm(card.race, RACE_TRANSLATIONS) : card.race) : undefined,
-    typeline: normalizeTypeline(card, language),
+    race: card.race ? (typeLanguage === "pt" ? translateTerm(card.race, RACE_TRANSLATIONS) : card.race) : undefined,
+    typeline: normalizeTypeline(card, typeLanguage),
     atk: card.atk ?? null,
     def: card.def ?? null,
     level: card.level ?? null,
@@ -196,7 +224,8 @@ export function normalizeCardData(card: YgoProCard, language: "pt" | "en" = "pt"
     linkmarkers: card.linkmarkers ?? [],
     croppedImageUrl,
     fullImageUrl: firstImage?.image_url,
-    templatePath: isSupported ? getTemplateByFrameType(frameType) ?? undefined : undefined,
+    artworkIds: (card.card_images ?? []).map((image) => image.id).filter((id) => Number.isFinite(id)),
+    textLanguage,
     attributeIconPath: isSupported ? getAttributeIconPath(card.attribute, frameType) ?? undefined : undefined,
     subfamilyIconPath: isSupported ? getSubfamilyIconPath(card.race) ?? undefined : undefined,
     deckType,

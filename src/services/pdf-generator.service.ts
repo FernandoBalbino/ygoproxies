@@ -1,183 +1,213 @@
-import { PDFDocument } from "pdf-lib";
-import { A4_SIZE_MM, CARD_SIZE_MM } from "@/config/card-layout";
-import type { DeckCard } from "@/types/deck.types";
+import { PDFDocument, type PDFImage, type PDFPage, rgb } from "pdf-lib";
 
-export type PdfQualityMode = "free" | "full-hd";
+/**
+ * Print sheet builder (runs in the browser).
+ *
+ * Grid math ported from lucasfrag/yugioh-proxy (printMath.js): cards at the
+ * official 59 x 86 mm (scalable), centered on the sheet, optional backs on
+ * mirrored pages for duplex printing, plus crop marks to guide the cut.
+ * Every copy of a card reuses one embedded image, so the PDF stays small.
+ */
 
-export interface PdfGenerationProgress {
-  current: number;
-  total: number;
-  stage: "rendering" | "packing" | "saving";
-}
+export const PAGE_SIZES = {
+  A4: { label: "A4", width: 210, height: 297 },
+  Letter: { label: "Carta (Letter)", width: 215.9, height: 279.4 },
+  A3: { label: "A3", width: 297, height: 420 },
+  Legal: { label: "Ofício (Legal)", width: 215.9, height: 355.6 },
+} as const;
 
+export type PaperSize = keyof typeof PAGE_SIZES;
+
+export const CARD_WIDTH_MM = 59;
+export const CARD_HEIGHT_MM = 86;
+const PRINTER_MARGIN_MM = 5;
 const MM_TO_PT = 72 / 25.4;
-const CARDS_PER_PAGE = 9;
-const COLUMNS = 3;
-const ROWS = 3;
-const GAP_MM = 2;
-const FREE_JPEG_QUALITY = 0.7;
-const FULL_HD_RENDER_SCALE = 2;
 
-async function getFullHdRenderedImageDataUrl(card: DeckCard, cache: Map<string, Promise<string>>): Promise<string> {
-  const cacheKey = `${card.id}:${card.renderLanguage ?? "pt"}`;
-  const cached = cache.get(cacheKey);
-  if (cached) {
-    return cached;
+export interface PrintOptions {
+  paper: PaperSize;
+  /** Card size in percent of the official size (100 = 59 x 86 mm). */
+  scale: number;
+  /** Space between cards in mm. */
+  gap: number;
+  cropMarks: boolean;
+  /** Back image URL, or null for no backs. */
+  backUrl: string | null;
+}
+
+export const DEFAULT_PRINT_OPTIONS: PrintOptions = {
+  paper: "A4",
+  scale: 100,
+  gap: 1,
+  cropMarks: true,
+  backUrl: null,
+};
+
+export interface PdfProgress {
+  done: number;
+  total: number;
+  label: string;
+}
+
+export interface PrintLayout {
+  columns: number;
+  rows: number;
+  perPage: number;
+  pages: number;
+  cardWidth: number;
+  cardHeight: number;
+}
+
+export function computeLayout(options: PrintOptions, cardCount: number): PrintLayout {
+  const sheet = PAGE_SIZES[options.paper];
+  const cardWidth = CARD_WIDTH_MM * (options.scale / 100);
+  const cardHeight = CARD_HEIGHT_MM * (options.scale / 100);
+  const printableWidth = sheet.width - PRINTER_MARGIN_MM * 2;
+  const printableHeight = sheet.height - PRINTER_MARGIN_MM * 2;
+  const columns = Math.max(1, Math.floor((printableWidth + options.gap) / (cardWidth + options.gap)));
+  const rows = Math.max(1, Math.floor((printableHeight + options.gap) / (cardHeight + options.gap)));
+  const perPage = columns * rows;
+  return { columns, rows, perPage, pages: Math.ceil(cardCount / perPage), cardWidth, cardHeight };
+}
+
+async function imageBytes(url: string): Promise<{ bytes: ArrayBuffer; type: "jpg" | "png" }> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const message = await response.text().catch(() => "");
+    throw new Error(message || "Não foi possível baixar uma das cartas.");
   }
+  const blob = await response.blob();
+  if (blob.type === "image/jpeg") return { bytes: await blob.arrayBuffer(), type: "jpg" };
+  if (blob.type === "image/png") return { bytes: await blob.arrayBuffer(), type: "png" };
 
-  const request = fetch("/api/generate-card", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      cardId: card.id,
-      language: card.renderLanguage ?? "pt",
-      renderScale: FULL_HD_RENDER_SCALE,
-    }),
-  })
-    .then(async (response) => {
-      const payload = (await response.json()) as { card?: { renderedImageDataUrl?: string }; error?: string };
-
-      if (!response.ok || !payload.card?.renderedImageDataUrl) {
-        throw new Error(payload.error ?? `Falha ao gerar ${card.name} em FULL HD.`);
-      }
-
-      return payload.card.renderedImageDataUrl;
-    });
-
-  cache.set(cacheKey, request);
-  return request;
-}
-
-function mmToPt(value: number): number {
-  return value * MM_TO_PT;
-}
-
-function dataUrlToBytes(dataUrl: string): Uint8Array {
-  const [, base64] = dataUrl.split(",");
-  if (!base64) {
-    throw new Error("Imagem renderizada inválida.");
-  }
-
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-
-  return bytes;
-}
-
-function blobToBytes(blob: Blob): Promise<Uint8Array> {
-  return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
-}
-
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Imagem renderizada invalida."));
-    image.src = dataUrl;
-  });
-}
-
-async function dataUrlToJpegBytes(dataUrl: string, quality: number): Promise<Uint8Array> {
-  const image = await loadImage(dataUrl);
+  // WebP and others: re-encode in the browser as a high quality JPEG.
+  const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
   const context = canvas.getContext("2d");
-  if (!context) {
-    throw new Error("Nao foi possivel preparar a imagem do PDF.");
-  }
-
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, 0, 0);
-
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((result) => {
-      if (result) {
-        resolve(result);
-      } else {
-        reject(new Error("Nao foi possivel comprimir a imagem."));
-      }
-    }, "image/jpeg", quality);
-  });
-
-  return blobToBytes(blob);
+  if (!context) throw new Error("Seu navegador não conseguiu preparar a imagem.");
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
+  if (!jpeg) throw new Error("Seu navegador não conseguiu preparar a imagem.");
+  return { bytes: await jpeg.arrayBuffer(), type: "jpg" };
 }
 
-export async function generateDeckPdf(
-  cards: DeckCard[],
-  qualityMode: PdfQualityMode = "full-hd",
-  onProgress?: (progress: PdfGenerationProgress) => void,
-): Promise<Blob> {
-  if (!cards.length) {
-    throw new Error("Adicione pelo menos uma carta ao deck.");
+async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function run() {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await worker(items[index], index);
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
+}
+
+function drawCropMarks(page: PDFPage, x: number, y: number, width: number, height: number) {
+  const length = 3 * MM_TO_PT;
+  const offset = 0.8 * MM_TO_PT;
+  const color = rgb(0.35, 0.35, 0.35);
+  const thickness = 0.35;
+  const corners: Array<[number, number, number, number]> = [
+    [x, y, -1, -1],
+    [x + width, y, 1, -1],
+    [x, y + height, -1, 1],
+    [x + width, y + height, 1, 1],
+  ];
+  for (const [cx, cy, dx, dy] of corners) {
+    page.drawLine({ start: { x: cx + dx * offset, y: cy }, end: { x: cx + dx * (offset + length), y: cy }, thickness, color });
+    page.drawLine({ start: { x: cx, y: cy + dy * offset }, end: { x: cx, y: cy + dy * (offset + length) }, thickness, color });
+  }
+}
+
+/** Builds the PDF. `cardUrls` has one entry per printed copy. */
+export async function generateDeckPdf(
+  cardUrls: string[],
+  options: PrintOptions,
+  onProgress?: (progress: PdfProgress) => void,
+): Promise<Uint8Array> {
+  if (!cardUrls.length) throw new Error("Adicione cartas ao deck para gerar o PDF.");
 
   const pdf = await PDFDocument.create();
-  const fullHdRenderCache = new Map<string, Promise<string>>();
-  const pageWidth = mmToPt(A4_SIZE_MM.width);
-  const pageHeight = mmToPt(A4_SIZE_MM.height);
-  const cardWidth = mmToPt(CARD_SIZE_MM.width);
-  const cardHeight = mmToPt(CARD_SIZE_MM.height);
-  const gap = mmToPt(GAP_MM);
-  const gridWidth = cardWidth * COLUMNS + gap * (COLUMNS - 1);
-  const gridHeight = cardHeight * ROWS + gap * (ROWS - 1);
-  const marginX = (pageWidth - gridWidth) / 2;
-  const marginTop = (pageHeight - gridHeight) / 2;
+  pdf.setTitle("YGO Proxies - deck");
+  pdf.setCreator("YGO Proxies");
+  const uniqueUrls = [...new Set(cardUrls)];
+  const totalSteps = uniqueUrls.length + (options.backUrl ? 1 : 0);
+  let done = 0;
+  onProgress?.({ done, total: totalSteps, label: "Preparando cartas em alta qualidade..." });
 
-  for (let index = 0; index < cards.length; index += 1) {
-    if (index % CARDS_PER_PAGE === 0) {
-      pdf.addPage([pageWidth, pageHeight]);
-    }
+  const images = new Map<string, PDFImage>();
+  await mapLimit(uniqueUrls, 4, async (url) => {
+    const { bytes, type } = await imageBytes(url);
+    images.set(url, type === "jpg" ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes));
+    done += 1;
+    onProgress?.({ done, total: totalSteps, label: `Carta ${done} de ${uniqueUrls.length}` });
+  });
 
-    const page = pdf.getPage(pdf.getPageCount() - 1);
-    const pageIndex = index % CARDS_PER_PAGE;
-    const column = pageIndex % COLUMNS;
-    const row = Math.floor(pageIndex / COLUMNS);
-    onProgress?.({
-      current: index + 1,
-      total: cards.length,
-      stage: qualityMode === "free" ? "packing" : "rendering",
-    });
-    const renderedImageDataUrl = qualityMode === "free"
-      ? cards[index].renderedImageDataUrl
-      : await getFullHdRenderedImageDataUrl(cards[index], fullHdRenderCache);
-    const image = qualityMode === "free"
-      ? await pdf.embedJpg(await dataUrlToJpegBytes(renderedImageDataUrl, FREE_JPEG_QUALITY))
-      : await pdf.embedPng(dataUrlToBytes(renderedImageDataUrl));
-
-    page.drawImage(image, {
-      x: marginX + column * (cardWidth + gap),
-      y: pageHeight - marginTop - cardHeight - row * (cardHeight + gap),
-      width: cardWidth,
-      height: cardHeight,
-    });
+  let backImage: PDFImage | null = null;
+  if (options.backUrl) {
+    const { bytes, type } = await imageBytes(options.backUrl);
+    backImage = type === "jpg" ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
+    done += 1;
+    onProgress?.({ done, total: totalSteps, label: "Verso das cartas" });
   }
 
-  onProgress?.({ current: cards.length, total: cards.length, stage: "saving" });
-  const pdfBytes = await pdf.save({ useObjectStreams: false });
-  const pdfBuffer = new ArrayBuffer(pdfBytes.byteLength);
-  new Uint8Array(pdfBuffer).set(pdfBytes);
+  const sheet = PAGE_SIZES[options.paper];
+  const layout = computeLayout(options, cardUrls.length);
+  const pageWidth = sheet.width * MM_TO_PT;
+  const pageHeight = sheet.height * MM_TO_PT;
+  const cardWidth = layout.cardWidth * MM_TO_PT;
+  const cardHeight = layout.cardHeight * MM_TO_PT;
+  const gap = options.gap * MM_TO_PT;
+  const gridWidth = layout.columns * cardWidth + (layout.columns - 1) * gap;
+  const gridHeight = layout.rows * cardHeight + (layout.rows - 1) * gap;
+  const left = (pageWidth - gridWidth) / 2;
+  const top = (pageHeight - gridHeight) / 2;
 
-  return new Blob([pdfBuffer], { type: "application/pdf" });
+  const slot = (column: number, row: number) => ({
+    x: left + column * (cardWidth + gap),
+    // PDF origin is bottom-left.
+    y: pageHeight - top - (row + 1) * cardHeight - row * gap,
+  });
+
+  for (let start = 0; start < cardUrls.length; start += layout.perPage) {
+    const pageCards = cardUrls.slice(start, start + layout.perPage);
+    const front = pdf.addPage([pageWidth, pageHeight]);
+    pageCards.forEach((url, index) => {
+      const image = images.get(url);
+      if (!image) return;
+      const { x, y } = slot(index % layout.columns, Math.floor(index / layout.columns));
+      front.drawImage(image, { x, y, width: cardWidth, height: cardHeight });
+      if (options.cropMarks) drawCropMarks(front, x, y, cardWidth, cardHeight);
+    });
+
+    if (backImage) {
+      // Mirror each row so the backs line up when printed on both sides (long edge).
+      const back = pdf.addPage([pageWidth, pageHeight]);
+      pageCards.forEach((_, index) => {
+        const column = layout.columns - 1 - (index % layout.columns);
+        const { x, y } = slot(column, Math.floor(index / layout.columns));
+        back.drawImage(backImage, { x, y, width: cardWidth, height: cardHeight });
+      });
+    }
+  }
+
+  onProgress?.({ done: totalSteps, total: totalSteps, label: "Montando o PDF..." });
+  return pdf.save({ useObjectStreams: true });
 }
 
-export async function downloadDeckPdf(
-  cards: DeckCard[],
-  qualityMode: PdfQualityMode = "full-hd",
-  onProgress?: (progress: PdfGenerationProgress) => void,
-): Promise<void> {
-  const blob = await generateDeckPdf(cards, qualityMode, onProgress);
+export function downloadPdf(bytes: Uint8Array, fileName = "ygo-proxies-deck.pdf") {
+  const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = qualityMode === "free" ? "yugioh-proxies-gratis.pdf" : "yugioh-proxies-full-hd.pdf";
+  link.download = fileName;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

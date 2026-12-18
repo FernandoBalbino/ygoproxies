@@ -1,12 +1,12 @@
 "use client";
 
-import type { NormalizedCard } from "@/types/card.types";
+import type { CardSummary } from "@/types/card.types";
 
 interface CardSearchResultsProps {
-  cards: NormalizedCard[];
+  cards: CardSummary[];
   selectedCardId?: number;
   isLoading: boolean;
-  onSelectCard: (card: NormalizedCard) => void;
+  onSelectCard: (card: CardSummary) => void;
 }
 
 function CardBackSkeleton() {
@@ -92,25 +92,38 @@ export function CardSearchResults({ cards, selectedCardId, isLoading, onSelectCa
       <div className="grid gap-2">
         {cards.map((card) => {
           const isSelected = card.id === selectedCardId;
+          const hdCount = card.variants.filter((variant) => variant.kind === "hd").length;
           return (
             <button
               key={card.id}
               type="button"
               onClick={() => onSelectCard(card)}
               className={`grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-3 rounded-lg border p-2 text-left transition active:scale-[0.99] ${
-                isSelected
-                  ? "border-emerald-800 bg-emerald-50"
-                  : "border-stone-200 bg-white"
+                isSelected ? "border-emerald-800 bg-emerald-50" : "border-stone-200 bg-white hover:border-stone-300"
               }`}
             >
               <img
-                src={card.croppedImageUrl || card.fullImageUrl || card.templatePath}
-                alt={card.name}
+                src={card.thumbUrl}
+                alt=""
+                loading="lazy"
                 className="aspect-[59/86] h-auto w-[3.25rem] rounded bg-stone-100 object-cover"
               />
               <span className="min-w-0 flex-1">
                 <span className="clamp-2 wrap-anywhere block text-sm font-black leading-snug text-stone-950">{card.name}</span>
-                <span className="wrap-anywhere mt-0.5 block text-xs font-semibold leading-snug text-stone-600">{card.humanReadableCardType}</span>
+                {card.originalName && card.originalName !== card.name ? (
+                  <span className="wrap-anywhere block text-xs font-semibold leading-snug text-stone-500">{card.originalName}</span>
+                ) : null}
+                <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="wrap-anywhere text-xs font-semibold leading-snug text-stone-600">{card.humanReadableCardType}</span>
+                  {hdCount ? (
+                    <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[0.65rem] font-black uppercase leading-none text-stone-950">
+                      HD PT{hdCount > 1 ? ` ×${hdCount}` : ""}
+                    </span>
+                  ) : null}
+                  {card.textLanguage === "en" ? (
+                    <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[0.65rem] font-black uppercase leading-none text-stone-700">EN</span>
+                  ) : null}
+                </span>
                 {!card.isSupported ? (
                   <span className="wrap-anywhere mt-1 block text-xs font-bold leading-snug text-red-700">{card.unsupportedReason}</span>
                 ) : null}

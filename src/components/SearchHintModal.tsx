@@ -3,7 +3,16 @@
 import { useEffect, useState } from "react";
 
 export function SearchHintModal() {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!window.localStorage.getItem("ygoproxies.hint.v2")) setIsOpen(true);
+  }, []);
+
+  function close() {
+    window.localStorage.setItem("ygoproxies.hint.v2", "1");
+    setIsOpen(false);
+  }
 
   useEffect(() => {
     if (!isOpen) {
@@ -37,12 +46,12 @@ export function SearchHintModal() {
           Dica de busca
         </h2>
         <p className="mt-2 text-sm font-bold leading-snug text-stone-600">
-          Se não achar a carta que procura em português, tente o nome em inglês.
-          Usamos a base completa do YGOPro.
+          Busque pelo nome em português ou em inglês. Mais de 1.900 cartas têm versão HD em português;
+          as que não têm tradução aparecem em inglês. O PDF Full HD é grátis.
         </p>
         <button
           type="button"
-          onClick={() => setIsOpen(false)}
+          onClick={close}
           className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-emerald-800 px-4 text-sm font-black text-white active:scale-[0.98]"
         >
           Entendi

@@ -1,10 +1,17 @@
-import type { DeckType, RenderedCard } from "@/types/card.types";
+import type { CardLanguage, CardVariant, DeckType } from "@/types/card.types";
 
-export interface DeckCard extends RenderedCard {
+export interface DeckCard {
   instanceId: string;
+  id: number;
+  name: string;
+  humanReadableCardType: string;
+  frameType: string;
   deckType: DeckType;
+  language: CardLanguage;
+  /** Variant key ("hd:<file>" or "art:<id>"). */
+  variant: string;
+  variants: CardVariant[];
   quantity: number;
-  renderLanguage?: "pt" | "en";
 }
 
 export interface DeckState {

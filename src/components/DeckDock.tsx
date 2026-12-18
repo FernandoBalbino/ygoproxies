@@ -11,7 +11,10 @@ interface DeckDockProps {
   activeDeck: DeckType | null;
   onOpenDeck: (deckType: DeckType) => void;
   onCloseDeck: () => void;
+  maxQuantity: number;
   onRemoveCard: (instanceId: string) => void;
+  onQuantityChange: (instanceId: string, quantity: number) => void;
+  onVariantChange: (instanceId: string, variant: string) => void;
 }
 
 const DECK_LABELS: Record<DeckType, string> = {
@@ -56,7 +59,7 @@ function DeckDockButton({
   );
 }
 
-export function DeckDock({ deck, activeDeck, onOpenDeck, onCloseDeck, onRemoveCard }: DeckDockProps) {
+export function DeckDock({ deck, activeDeck, onOpenDeck, onCloseDeck, maxQuantity, onRemoveCard, onQuantityChange, onVariantChange }: DeckDockProps) {
   const activeCards = activeDeck ? deck[activeDeck] : [];
   const activeTitle = activeDeck ? DECK_LABELS[activeDeck] : "";
   const activeCardCount = countCards(activeCards);
@@ -125,7 +128,15 @@ export function DeckDock({ deck, activeDeck, onOpenDeck, onCloseDeck, onRemoveCa
               </div>
             </header>
             <div className="max-h-[calc(82dvh-4.5rem)] overflow-y-auto p-4">
-              <DeckList title={activeTitle} cards={activeCards} showHeader={false} onRemoveCard={onRemoveCard} />
+              <DeckList
+                title={activeTitle}
+                cards={activeCards}
+                showHeader={false}
+                maxQuantity={maxQuantity}
+                onRemoveCard={onRemoveCard}
+                onQuantityChange={onQuantityChange}
+                onVariantChange={onVariantChange}
+              />
             </div>
           </section>
         </div>
