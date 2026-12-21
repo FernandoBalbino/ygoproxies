@@ -21,6 +21,8 @@ const nextConfig: NextConfig = {
     // Frames, icons and the fonts the card renderer reads from disk.
     "/api/card-image": [
       "./public/assets/ygocarder/asset/image/**/*",
+      // HD frames of the generated cards (kooriookami layers upscaled with Real-ESRGAN).
+      "./public/assets/hq/**/*",
       `${FONT_DIR}/MatrixRegularSmallCaps.ttf`,
       `${FONT_DIR}/Matrix Book.ttf`,
       `${FONT_DIR}/StoneSerif-Italic.otf`,

@@ -14,7 +14,7 @@ export type DeckType = "main" | "extra";
 
 export type CardLanguage = "pt" | "en";
 
-export type CardImageQuality = "preview" | "hd";
+export type CardImageQuality = "preview" | "hd" | "4k";
 
 /**
  * One printable version of a card:

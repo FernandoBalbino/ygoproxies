@@ -3,15 +3,30 @@ import path from "node:path";
 import sharp from "sharp";
 import type { NormalizedCard } from "@/types/card.types";
 import { PUBLIC_DIR } from "@/services/path.service";
-import { drawText, drawTextBlock, fitLine, fitTextBlock, measureText } from "@/services/render/text-engine";
+import { drawText, drawTextBlock, fitLine, fitTextBlock, getCardFont, measureText } from "@/services/render/text-engine";
+import {
+  ATTRIBUTE_LABEL_BOX,
+  ATTRIBUTE_LABEL_EN,
+  ATTRIBUTE_LABEL_MAX_WIDTH,
+  ATTRIBUTE_LABEL_PT,
+  ATTRIBUTE_LABEL_SCALE_X,
+  HQ,
+  HQ_ARROWS,
+  hasHqLayer,
+  hqLayer,
+  hqLayerNatural,
+  SPELL_ICON_FILE,
+} from "@/services/render/hq-koori";
 
 /**
- * Card renderer (v2).
+ * Card renderer (v3).
  *
  * Layout follows the classic TCG card (813 x 1185 base canvas, the same grid the
- * Emula Animes PT cards use). Raster layers come from the YGO Carder templates
- * and are resized with Lanczos for each output scale; all text is drawn as
- * vector paths on top, so a 2x or 3x render is sharp, not an upscaled bitmap.
+ * Emula Animes PT cards use). Frames, icons, stars and Link arrows are the HD
+ * kooriookami layers (render/hq-koori.ts); Pendulum cards keep the YGO Carder
+ * templates. Raster layers are resized with Lanczos for each output scale; all
+ * text is drawn as vector paths on top, so a 2x or 4K render is sharp, not an
+ * upscaled bitmap.
  *
  * On purpose there is no "1st Edition", set code, passcode, copyright line or
  * hologram sticker: a clean card.
@@ -20,7 +35,8 @@ import { drawText, drawTextBlock, fitLine, fitTextBlock, measureText } from "@/s
 export const CARD_WIDTH = 813;
 export const CARD_HEIGHT = 1185;
 
-export type RenderScale = 1 | 2 | 3;
+/** Output size = 813 x 1185 times this (2 = 1626 px "Full HD"; 2788/813 = 1200 dpi "4K"). */
+export type RenderScale = number;
 
 export type RenderCardOptions = {
   scale?: RenderScale;
@@ -189,7 +205,8 @@ function typeLineText(card: NormalizedCard): string {
 function spellTrapLabel(card: NormalizedCard, language: "pt" | "en"): string {
   const isTrap = baseFrame(card.frameType) === "trap";
   if (language === "en") return isTrap ? "Trap Card" : "Spell Card";
-  return isTrap ? "Carta Armadilha" : "Carta Mágica";
+  // Konami's Portuguese prints read "[CARD DE MAGIA]" / "[CARD DE ARMADILHA]".
+  return isTrap ? "Card de Armadilha" : "Card de Magia";
 }
 
 function statValue(value?: number | null): string {
@@ -496,10 +513,95 @@ export function attributeAsset(card: NormalizedCard): string | null {
   return pickAsset(`attribute/attr-tcg-${attribute}.png`, `attribute/attr-pt-${attribute}.png`);
 }
 
+/** Word on the attribute icon (PT or EN, as the card text), as vector text in the box the English word used. */
+function attributeLabelSvg(attribute: string, language: "pt" | "en"): string {
+  const label = (language === "en" ? ATTRIBUTE_LABEL_EN : ATTRIBUTE_LABEL_PT)[attribute];
+  const box = ATTRIBUTE_LABEL_BOX[attribute];
+  if (!label || !box) throw new Error(`Atributo sem rótulo: ${attribute}`);
+  const unit = HQ.attribute.size / 128;
+  const capHeightEm = (getCardFont("type").charToGlyph("T").getBoundingBox().y2 ?? 0) / getCardFont("type").unitsPerEm;
+  let fontSize = ((box.bottom + 1 - box.top) * unit) / capHeightEm;
+  const maxWidth = ATTRIBUTE_LABEL_MAX_WIDTH * HQ.attribute.size;
+  const natural = measureText("type", label, fontSize);
+  let scaleX = Math.min(ATTRIBUTE_LABEL_SCALE_X, maxWidth / natural);
+  if (scaleX < 0.62) {
+    // Long words (ARMADILHA) get smaller instead of squashed, as on the printed icons.
+    fontSize *= scaleX / 0.62;
+    scaleX = 0.62;
+  }
+  return drawText({
+    font: "type",
+    text: label,
+    x: HQ.attribute.x + HQ.attribute.size / 2,
+    y: HQ.attribute.y + (box.bottom + 1) * unit,
+    fontSize,
+    scaleX,
+    fill: TEXT_LIGHT,
+    anchor: "middle",
+  });
+}
+
+/** HD frame render: kooriookami layers, our art and our vector text. Null when the card needs the classic frames. */
+async function renderHqCardPng(card: NormalizedCard, artworkSource: Buffer, scale: number, language: "pt" | "en"): Promise<Buffer | null> {
+  const frame = baseFrame(card.frameType);
+  if (isPendulum(card) || !hasHqLayer(`card-${frame}`)) return null;
+  const subfamily = card.subfamilyIconPath?.match(/subfamily-([a-z-]+)\.png$/)?.[1];
+  const spellIcon = subfamily && isSpellOrTrap(card) ? SPELL_ICON_FILE[subfamily] : undefined;
+  if (subfamily && isSpellOrTrap(card) && !spellIcon) return null;
+
+  const width = px(CARD_WIDTH, scale);
+  const height = px(CARD_HEIGHT, scale);
+  const composites: sharp.OverlayOptions[] = [];
+  const add = (input: Buffer, left = 0, top = 0) => composites.push({ input, left: px(left, scale), top: px(top, scale) });
+
+  add(await hqLayer(`card-${frame}`, CARD_WIDTH, CARD_HEIGHT, scale));
+  add(await prepareArtwork(artworkSource, HQ.art, scale, false), HQ.art.x, HQ.art.y);
+  add(await hqLayer("card-mask", HQ.mask.size, HQ.mask.size, scale), HQ.mask.x, HQ.mask.y);
+
+  if (frame === "link") {
+    const active = new Set((card.linkmarkers ?? []).map((marker) => marker.toLowerCase()));
+    for (const [marker, arrow] of Object.entries(HQ_ARROWS)) {
+      const layer = await hqLayerNatural(`${arrow.file}-${active.has(marker) ? "on" : "off"}`, scale);
+      add(layer.buffer, arrow.at[0] / (1394 / 813), arrow.at[1] / (1394 / 813));
+    }
+  }
+
+  const attribute = frame === "spell" ? "spell" : frame === "trap" ? "trap" : card.attribute?.toLowerCase();
+  if (attribute) add(await hqLayer(`attribute-${attribute}-pt`, HQ.attribute.size, HQ.attribute.size, scale), HQ.attribute.x, HQ.attribute.y);
+
+  if (card.level && card.level > 0 && !isSpellOrTrap(card) && frame !== "link") {
+    const { y, size, step, levelRight, rankLeft } = HQ.star;
+    const star = await hqLayer(frame === "xyz" ? "rank" : "level", size, size, scale);
+    for (let index = 0; index < Math.min(card.level, 12); index += 1) {
+      add(star, frame === "xyz" ? rankLeft + index * step : levelRight - size - index * step, y);
+    }
+  }
+
+  const overlay = buildTextOverlay(card, scale, language);
+  if (spellIcon && overlay.spellIconLeft !== undefined) {
+    const { iconSize, iconY } = LAYOUT.spellTrapLine;
+    add(await hqLayer(spellIcon, iconSize, iconSize, scale), overlay.spellIconLeft, iconY);
+  }
+  composites.push({ input: overlay.svg, left: 0, top: 0 });
+
+  if (attribute) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" shape-rendering="geometricPrecision">${attributeLabelSvg(attribute, language)}</svg>`;
+    composites.push({ input: Buffer.from(svg), left: 0, top: 0 });
+  }
+
+  // Low PNG compression: the API re-encodes it right away (JPEG or WebP).
+  return sharp({ create: { width, height, channels: 4, background: BASE_FILL } })
+    .composite(composites)
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+}
+
 /** Renders a card to a PNG buffer. */
 export async function renderCardPng(card: NormalizedCard, artworkSource: Buffer, options: RenderCardOptions = {}): Promise<Buffer> {
   if (!card.isSupported) throw new Error(card.unsupportedReason ?? "Tipo de carta não suportado.");
   if (!artworkSource.length) throw new Error("Imagem da carta não encontrada.");
+  const hd = await renderHqCardPng(card, artworkSource, options.scale ?? 1, options.language ?? "pt");
+  if (hd) return hd;
 
   const scale = options.scale ?? 1;
   const language = options.language ?? "pt";

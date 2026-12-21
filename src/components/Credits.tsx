@@ -49,7 +49,18 @@ export function Credits() {
           .
         </li>
         <li>
-          Molduras e fontes das cartas geradas:{" "}
+          Molduras HD das cartas geradas:{" "}
+          <a className={LINK} href="https://github.com/kooriookami/yugioh-card" target="_blank" rel="noreferrer">
+            kooriookami/yugioh-card
+          </a>{" "}
+          (MIT, templates de 白羽幸鳥). Molduras e artes ampliadas 4× com{" "}
+          <a className={LINK} href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noreferrer">
+            Real-ESRGAN
+          </a>
+          .
+        </li>
+        <li>
+          Fontes das cartas geradas e molduras de Pêndulo:{" "}
           <a className={LINK} href="https://github.com/lauqerm/ygocarder" target="_blank" rel="noreferrer">
             YGOCarder
           </a>{" "}

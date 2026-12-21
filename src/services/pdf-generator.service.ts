@@ -36,7 +36,8 @@ export interface PrintOptions {
 
 export const DEFAULT_PRINT_OPTIONS: PrintOptions = {
   paper: "A4",
-  scale: 100,
+  // 2.5% over the official size: hand cutting eats a little of the border.
+  scale: 102.5,
   gap: 1,
   cropMarks: true,
   backUrl: null,
@@ -129,6 +130,8 @@ export async function generateDeckPdf(
   cardUrls: string[],
   options: PrintOptions,
   onProgress?: (progress: PdfProgress) => void,
+  /** Cards fetched at once (fewer for 4K: each one is rendered on the server the first time). */
+  parallel = 4,
 ): Promise<Uint8Array> {
   if (!cardUrls.length) throw new Error("Adicione cartas ao deck para gerar o PDF.");
 
@@ -141,8 +144,9 @@ export async function generateDeckPdf(
   onProgress?.({ done, total: totalSteps, label: "Preparando cartas em alta qualidade..." });
 
   const images = new Map<string, PDFImage>();
-  await mapLimit(uniqueUrls, 4, async (url) => {
-    const { bytes, type } = await imageBytes(url);
+  await mapLimit(uniqueUrls, parallel, async (url) => {
+    // One retry: the first render of a card can hit the server time limit.
+    const { bytes, type } = await imageBytes(url).catch(() => new Promise<void>((resolve) => setTimeout(resolve, 1000)).then(() => imageBytes(url)));
     images.set(url, type === "jpg" ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes));
     done += 1;
     onProgress?.({ done, total: totalSteps, label: `Carta ${done} de ${uniqueUrls.length}` });
