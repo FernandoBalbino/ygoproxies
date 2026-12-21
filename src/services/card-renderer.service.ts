@@ -536,10 +536,13 @@ export async function renderCardPng(card: NormalizedCard, artworkSource: Buffer,
   add(await loadAsset(nameBackgroundAsset(frame), scale, { tone: tones?.name }));
 
   if (pendulum) {
-    add(await loadAsset(textBackgroundAsset(frame), scale, { tone: tones?.text }), LAYOUT.effectBackground.x, LAYOUT.effectBackground.y);
+    // On real Pendulum cards the lower half follows the Spell card: both text boxes
+    // (Pendulum effect and monster effect) use the Spell background, whatever the monster type.
+    const spellText = FRAME_TONES.spell.text;
+    add(await loadAsset(textBackgroundAsset("spell"), scale, { tone: spellText }), LAYOUT.effectBackground.x, LAYOUT.effectBackground.y);
     const { effectBackground } = LAYOUT.pendulum;
     add(
-      await loadAsset(pickAsset(`legacy-background/background-pendulum-${frame}.png`, `background/background-pendulum-${frame}.png`), scale, { size: effectBackground, tone: tones?.text }),
+      await loadAsset(pickAsset("legacy-background/background-pendulum-spell.png", "background/background-pendulum-spell.png"), scale, { size: effectBackground, tone: spellText }),
       effectBackground.x,
       effectBackground.y,
     );
