@@ -41,9 +41,10 @@ async function encode(png: Buffer, quality: CardImageQuality): Promise<{ body: B
   }
   let body: Buffer = Buffer.alloc(0);
   for (const jpegQuality of [95, 92, 88, 84]) {
+    // No mozjpeg trellis: same size at these qualities, but ~13x faster (CPU time is the Hobby quota that runs out first).
     body = await sharp(png)
       .flatten({ background: "#000000" })
-      .jpeg({ quality: jpegQuality, chromaSubsampling: "4:4:4", mozjpeg: true })
+      .jpeg({ quality: jpegQuality, chromaSubsampling: "4:4:4" })
       .toBuffer();
     if (body.length <= MAX_BYTES) break;
   }
