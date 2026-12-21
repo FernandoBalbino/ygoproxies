@@ -31,6 +31,8 @@ Abra `http://localhost:3000`.
 | `GET /api/card-image?id=&lang=&v=&q=preview\|hd` | Imagem da carta. `v=hd:<arquivo>` é a carta HD do Emula, limpa; `v=art:<id>` é a carta gerada com aquela arte. `q=hd` gera JPEG para impressão (carta gerada em 2×, 1626 × 2370). |
 | `GET /api/card-art?id=` | Miniatura da carta para a lista de resultados. |
 
+As rotas `/api` respondem com `Access-Control-Allow-Origin: *`: o botão **Imprimir deck** do [Qual deck combina com você?](https://fernandobalbino.github.io/yugioh-qual-deck/) busca as cartas e as imagens HD daqui e monta o PDF no navegador da pessoa.
+
 As imagens são servidas com cache de um ano na CDN da Vercel, então cada carta só é gerada uma vez. Ao mudar o visual do gerador, aumente `RENDER_VERSION` em `src/lib/card-image-url.ts`.
 
 Partes principais:

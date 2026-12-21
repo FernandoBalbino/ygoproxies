@@ -4,6 +4,19 @@ const FONT_DIR = "./public/assets/ygocarder/asset/font";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Public read-only API: other sites (the "Qual deck combina com você?" print button)
+  // fetch cards and HD images from here and build the PDF in the browser.
+  async headers() {
+    return [
+      {
+        source: "/api/:path*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Access-Control-Allow-Methods", value: "GET, OPTIONS" },
+        ],
+      },
+    ];
+  },
   outputFileTracingIncludes: {
     // Frames, icons and the fonts the card renderer reads from disk.
     "/api/card-image": [
