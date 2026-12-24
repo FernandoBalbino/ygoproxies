@@ -49,6 +49,10 @@ export function Credits() {
           .
         </li>
         <li>
+          Nomes e textos em português: YGOPRODeck e banco de dados oficial da Konami. As cartas que a Konami nunca publicou em
+          português usam uma tradução nossa, não oficial.
+        </li>
+        <li>
           Molduras HD das cartas geradas:{" "}
           <a className={LINK} href="https://github.com/kooriookami/yugioh-card" target="_blank" rel="noreferrer">
             kooriookami/yugioh-card

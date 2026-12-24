@@ -677,7 +677,13 @@ export async function renderCardPng(card: NormalizedCard, artworkSource: Buffer,
   if (pendulum && frame !== "xyz") add(await loadAsset("frame/frame-border-pendulum.png", scale, { size: fullSize }));
 
   const attribute = attributeAsset(card);
-  if (attribute) {
+  const hdAttribute = card.attribute?.toLowerCase();
+  if (pendulum && hdAttribute && ATTRIBUTE_LABEL_BOX[hdAttribute]) {
+    // Pendulum frames have no HD template, but the attribute icon and its PT/EN word are the same as on the other cards.
+    add(await hqLayer(`attribute-${hdAttribute}-pt`, HQ.attribute.size, HQ.attribute.size, scale), HQ.attribute.x, HQ.attribute.y);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px(CARD_WIDTH, scale)}" height="${px(CARD_HEIGHT, scale)}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" shape-rendering="geometricPrecision">${attributeLabelSvg(hdAttribute, language)}</svg>`;
+    add(Buffer.from(svg));
+  } else if (attribute) {
     const { x, y, size } = LAYOUT.attribute;
     add(await loadAsset(attribute, scale, { size: { width: size, height: size } }), x, y);
   }

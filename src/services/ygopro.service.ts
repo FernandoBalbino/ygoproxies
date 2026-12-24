@@ -1,4 +1,6 @@
 import type { YgoProCard, YgoProResponse } from "@/types/ygopro.types";
+import officialPt from "@/data/pt-oficial.json";
+import communityPt from "@/data/pt-nossa.json";
 
 const YGOPRO_ENDPOINT = "https://db.ygoprodeck.com/api/v7/cardinfo.php";
 const PORTUGUESE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
@@ -12,6 +14,21 @@ export class YgoProServiceError extends Error {
     super(message);
     this.name = "YgoProServiceError";
   }
+}
+
+/**
+ * PT name and text for cards YGOPRODeck has not translated yet: id -> [name, text, pendulum text].
+ * Konami's official text first; `pt-nossa.json` is our own translation, only for cards Konami never published in PT.
+ */
+const EXTRA_PT = { ...communityPt, ...officialPt } as unknown as Record<string, [string, string, string?]>;
+
+function withPortuguese(card: YgoProCard): YgoProCard {
+  // YGOPRODeck sometimes lists a card in its PT catalog with the English name and text
+  const translated = card.name_en && card.name_en !== card.name;
+  const extra = translated ? undefined : EXTRA_PT[card.id];
+  if (!extra) return card;
+  const [name, desc, pendulum] = extra;
+  return { ...card, name, name_en: card.name_en ?? card.name, desc, monster_desc: desc, pend_desc: pendulum ?? card.pend_desc };
 }
 
 type RequestCache = { revalidate?: number };
@@ -95,7 +112,7 @@ function normalizeSearchValue(value: string): string {
     .toLowerCase();
 }
 
-function getSearchScore(card: YgoProCard, term: string, tokens: string[]): number {
+function getSearchScore(card: Pick<YgoProCard, "name" | "name_en">, term: string, tokens: string[]): number {
   const names = [card.name, card.name_en].filter((value): value is string => Boolean(value));
   const normalizedNames = names.map(normalizeSearchValue);
 
@@ -118,7 +135,7 @@ function getSearchScore(card: YgoProCard, term: string, tokens: string[]): numbe
   return Number.POSITIVE_INFINITY;
 }
 
-function searchCachedPortugueseCards(cards: YgoProCard[], term: string): YgoProCard[] {
+function rankByName<T extends Pick<YgoProCard, "name" | "name_en">>(cards: T[], term: string): T[] {
   const normalizedTerm = normalizeSearchValue(term);
   if (!normalizedTerm) {
     return [];
@@ -138,6 +155,13 @@ function searchCachedPortugueseCards(cards: YgoProCard[], term: string): YgoProC
     })
     .slice(0, MAX_SEARCH_RESULTS)
     .map(({ card }) => card);
+}
+
+/** Cards whose PT name exists only in our tables: YGOPRODeck cannot find them by that name. */
+async function searchExtraPortuguese(term: string): Promise<YgoProCard[]> {
+  const names = Object.entries(EXTRA_PT).map(([id, [name]]) => ({ id: Number(id), name }));
+  const ids = rankByName(names, term).map((card) => card.id);
+  return ids.length ? getCardsByIds(ids, "pt") : [];
 }
 
 async function getCachedPortugueseCardsByIds(cardIds: number[]): Promise<YgoProCard[]> {
@@ -168,6 +192,15 @@ export async function searchCardsByName(name: string, language: "pt" | "en" = "p
     return requestCards(params);
   }
 
+  const [found, extra] = await Promise.all([searchYgoProDeckInPortuguese(term), searchExtraPortuguese(term)]);
+  if (!extra.length) return found;
+  const extraIds = new Set(extra.map((card) => card.id));
+  const cards = [...extra, ...found.filter((card) => !extraIds.has(card.id))];
+  const ranked = rankByName(cards, term);
+  return [...new Set([...ranked, ...cards])].slice(0, MAX_SEARCH_RESULTS);
+}
+
+async function searchYgoProDeckInPortuguese(term: string): Promise<YgoProCard[]> {
   const portugueseParams = new URLSearchParams({
     fname: term,
     language: "pt",
@@ -175,10 +208,10 @@ export async function searchCardsByName(name: string, language: "pt" | "en" = "p
 
   const portugueseCards = await requestCardsBestEffort(portugueseParams);
   if (portugueseCards.length) {
-    return portugueseCards;
+    return portugueseCards.map(withPortuguese);
   }
 
-  const cachedPortugueseCards = searchCachedPortugueseCards(await getPortugueseCatalogBestEffort(), term);
+  const cachedPortugueseCards = rankByName(await getPortugueseCatalogBestEffort(), term);
 
   const fallbackParams = new URLSearchParams({
     fname: term,
@@ -202,7 +235,7 @@ export async function searchCardsByName(name: string, language: "pt" | "en" = "p
   );
   const mergedFallbackCards = fallbackCards
     .slice(0, MAX_SEARCH_RESULTS)
-    .map((card) => portugueseCardsById.get(card.id) ?? card);
+    .map((card) => withPortuguese(portugueseCardsById.get(card.id) ?? card));
   const mergedIds = new Set(mergedFallbackCards.map((card) => card.id));
   const cachedOnlyCards = cachedPortugueseCards.filter((card) => !mergedIds.has(card.id));
 
@@ -221,7 +254,7 @@ export async function getCardById(cardId: number, language: "pt" | "en" = "pt"):
     portugueseParams.set("language", "pt");
     const portugueseCards = await requestCardsBestEffort(portugueseParams, CARD_CACHE);
     if (portugueseCards[0]) {
-      return portugueseCards[0];
+      return withPortuguese(portugueseCards[0]);
     }
 
     const cachedPortugueseCards = await getCachedPortugueseCardsByIds([cardId]);
@@ -231,7 +264,8 @@ export async function getCardById(cardId: number, language: "pt" | "en" = "pt"):
   }
 
   const cards = await requestCards(englishParams, CARD_CACHE);
-  return cards[0] ?? null;
+  if (!cards[0]) return null;
+  return language === "pt" ? withPortuguese(cards[0]) : cards[0];
 }
 
 /**
@@ -249,7 +283,7 @@ export async function getCardsByIds(cardIds: number[], language: "pt" | "en" = "
   if (language === "pt") {
     for (const chunk of chunks) {
       const cards = await requestCardsBestEffort(new URLSearchParams({ id: chunk.join(","), language: "pt" }), CARD_CACHE);
-      cards.forEach((card) => byId.set(card.id, card));
+      cards.forEach((card) => byId.set(card.id, withPortuguese(card)));
     }
     const missing = ids.filter((id) => !byId.has(id));
     (await getCachedPortugueseCardsByIds(missing)).forEach((card) => byId.set(card.id, card));
@@ -259,7 +293,7 @@ export async function getCardsByIds(cardIds: number[], language: "pt" | "en" = "
   for (let index = 0; index < missing.length; index += 50) {
     const chunk = missing.slice(index, index + 50);
     const cards = await requestCardsBestEffort(new URLSearchParams({ id: chunk.join(",") }), CARD_CACHE);
-    cards.forEach((card) => byId.set(card.id, card));
+    cards.forEach((card) => byId.set(card.id, language === "pt" ? withPortuguese(card) : card));
   }
 
   // Alternate-art passcodes point to the same card: map them back.

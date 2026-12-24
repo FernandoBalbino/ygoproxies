@@ -1,7 +1,7 @@
 import type { CardImageQuality, CardLanguage } from "@/types/card.types";
 
 /** Bump when the renderer output changes, so CDN copies of the generated cards are refreshed. */
-export const RENDER_VERSION = "4";
+export const RENDER_VERSION = "5";
 /** Bump when the cleaning of the Emula Animes HD cards changes. */
 export const HD_VERSION = "2";
 

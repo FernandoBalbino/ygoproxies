@@ -28,17 +28,20 @@ export async function downloadCardImage(imageUrl: string): Promise<Buffer> {
   return imageBuffer;
 }
 
-/** Art upscaled 4x (Real-ESRGAN, on a GPU) for the cards of the "Qual deck" lists, served by GitHub Pages. */
-const HD_ART_BASE = process.env.HD_ART_URL ?? "https://fernandobalbino.github.io/ygoproxies-hd-art";
+/** Art upscaled 4x (Real-ESRGAN, on a GPU) for the cards of the "Qual deck" lists, served by GitHub Pages. Two repositories: each stays under the 1 GB limit. */
+const HD_ART_BASES = (process.env.HD_ART_URL ?? "https://fernandobalbino.github.io/ygoproxies-hd-art,https://fernandobalbino.github.io/ygoproxies-hd-art-2").split(",");
 
 /** The upscaled art of this image id (AVIF, 2108 px), or null when there is none: callers fall back to YGOPRODeck. */
 export async function downloadHdArt(imageId: number): Promise<Buffer | null> {
-  try {
-    const response = await fetch(`${HD_ART_BASE}/art/${imageId}.avif`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    if (!response.ok) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
-    return buffer.length ? buffer : null;
-  } catch {
-    return null;
+  for (const base of HD_ART_BASES) {
+    try {
+      const response = await fetch(`${base}/art/${imageId}.avif`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!response.ok) continue;
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length) return buffer;
+    } catch {
+      // This repository did not answer: try the next one.
+    }
   }
+  return null;
 }
