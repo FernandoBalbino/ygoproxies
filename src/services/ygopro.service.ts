@@ -25,8 +25,10 @@ const EXTRA_PT = { ...communityPt, ...officialPt } as unknown as Record<string, 
 function withPortuguese(card: YgoProCard): YgoProCard {
   // YGOPRODeck sometimes lists a card in its PT catalog with the English name and text
   const translated = card.name_en && card.name_en !== card.name;
-  const extra = translated ? undefined : EXTRA_PT[card.id];
+  const extra = EXTRA_PT[card.id];
   if (!extra) return card;
+  // ...and most Pendulum cards with the monster text in PT and the Pendulum text still in English
+  if (translated) return extra[2] ? { ...card, monster_desc: extra[1], pend_desc: extra[2] } : card;
   const [name, desc, pendulum] = extra;
   return { ...card, name, name_en: card.name_en ?? card.name, desc, monster_desc: desc, pend_desc: pendulum ?? card.pend_desc };
 }
@@ -259,7 +261,7 @@ export async function getCardById(cardId: number, language: "pt" | "en" = "pt"):
 
     const cachedPortugueseCards = await getCachedPortugueseCardsByIds([cardId]);
     if (cachedPortugueseCards[0]) {
-      return cachedPortugueseCards[0];
+      return withPortuguese(cachedPortugueseCards[0]);
     }
   }
 
@@ -286,7 +288,7 @@ export async function getCardsByIds(cardIds: number[], language: "pt" | "en" = "
       cards.forEach((card) => byId.set(card.id, withPortuguese(card)));
     }
     const missing = ids.filter((id) => !byId.has(id));
-    (await getCachedPortugueseCardsByIds(missing)).forEach((card) => byId.set(card.id, card));
+    (await getCachedPortugueseCardsByIds(missing)).forEach((card) => byId.set(card.id, withPortuguese(card)));
   }
 
   const missing = ids.filter((id) => !byId.has(id));
